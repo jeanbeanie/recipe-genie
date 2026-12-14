@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Quick App</title>
+
+<style>
+  h1 { 
+    text-align: center;
+  }
+  body {
+    background-color: #111;
+    color: #aaa;
+    width: 1130px;
+    max-width:100%;
+    margin: auto;
+    padding: 3rem 0;
+    font-family: system-ui;
+  }
+  textarea {
+    width: -webkit-fill-available;
+    height: 100px;
+    background-color: black;
+    color: white;
+    border-radius: 8px;
+    padding: 1rem;
+  }
+  .custom-btn {
+    background-color: black;
+    align-content: center;
+    align-self: center;
+    color: white;
+    padding: 4px;
+    cursor: pointer;
+    border-radius: 4px;
+  }
+  #responseContent {
+    border: 2px solid #000;
+    border-radius: 12px;
+    height: 400px;
+    background-color: #0c0c0c;
+    padding: 1rem;
+    overflow: auto;
+    white-space: pre-wrap;
+  }
+  #submitForm {
+    padding: 1rem;
+    justify-self: center;
+    width: 100%;
+  }
+  #imageInputDisplay {display: inline-flex}
+  /*hide default ugly file upload btn*/
+  #imageInput {display:none;}
+  #imagePreview {
+    display: none;
+    max-width: 100px;
+    max-height: 64px;
+    border-radius: 8px;
+  }
+  #imagePreview.visible {
+    display: block;
+  }
+  #formActions {
+    display:flex;
+    align-items: center;
+    gap: 1rem;
+    min-height: 64px;
+  }
+  #submitBtn {margin-left:auto;}
+  footer {
+    margin-top: 2rem;
+  }
+  footer a {
+    color: inherit;
+  }
+  .heart {
+    color: #e25c7a;
+  }
+</style>
+  </head>
+
+  <body>
+    <h1>AI Quick App</h1>
+    <div id="responseContent">The response will be displayed here once it's ready.</div>
+    <div id="submitForm">
+      <form 
+        id="myForm" 
+        enctype="multipart/form-data" 
+      >
+        <textarea 
+          name="textInput" 
+          id="textInput"
+          aria-label="Text to go with your image"
+          placeholder="Add some text to go with your image (optional)..."
+        ></textarea>
+      <div id="formActions">
+        <div id="imageInputDisplay">
+          <label for="imageInput" class="custom-btn">Select img</label>
+          <input
+            accept="image/png, image/jpeg"
+            type="file" 
+            id="imageInput" 
+            name="imageInput"
+          />
+          <p id="imageSelectedDisplay">No file selected</p>
+        </div>
+
+        <img id="imagePreview" alt="Preview of the selected image">
+
+        <button class="custom-btn" id="submitBtn" type="submit">Submit!</button>
+      </div>
+      </form>
+    </div>
+    <footer>
+      <a href="https://github.com/jeanbeanie/ai-quick-app">Built from AI Quick App</a>
+      <span class="heart" aria-hidden="true">&hearts;</span>
+    </footer>
+    <script src="/script.js"></script>
+  </body>
+</html>
