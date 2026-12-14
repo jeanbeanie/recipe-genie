@@ -5,11 +5,11 @@
   "description": "Send an image and text to an OpenAI vision model and show the answer.",
   "main": "server.ts",
   "scripts": {
-    "dev": "tsx watch ./server.ts",
+    "dev": "tsx watch ./src/server.ts",
     "typecheck": "tsc",
     "lint": "oxlint --type-aware --deny-warnings",
-    "test": "OPENAI_API_KEY=test-key tsx --test --test-concurrency=1 app.test.ts",
-    "start": "tsx ./server.ts"
+    "test": "OPENAI_API_KEY=test-key tsx --test --test-concurrency=1 src/app.test.ts",
+    "start": "tsx ./src/server.ts"
   },
   "keywords": [],
   "author": "Jeane Ramos",
