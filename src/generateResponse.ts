@@ -1,9 +1,9 @@
-import OpenAI from 'openai';
-import { MODEL, INSTRUCTIONS, buildPrompt } from './config';
+import OpenAI from "openai";
+import { MODEL, INSTRUCTIONS, buildPrompt } from "./config";
 const client = new OpenAI();
 
-export default async function generateResponse (imageFile:Express.Multer.File, userText?:string){
-  const base64 = imageFile.buffer.toString('base64');
+export default async function generateResponse(imageFile: Express.Multer.File, userText?: string) {
+  const base64 = imageFile.buffer.toString("base64");
   const dataUrl = `data:${imageFile.mimetype};base64,${base64}`;
 
   const response = await client.responses.create({
@@ -29,4 +29,3 @@ export default async function generateResponse (imageFile:Express.Multer.File, u
 
   return response.output_text;
 }
-
