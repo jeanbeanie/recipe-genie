@@ -39,6 +39,43 @@ imageInput.addEventListener('change', () => {
   }
 });
 
+/* RECIPE CARD CREATION */
+function el(tag, text) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function renderRecipe(recipe) {
+  const card = el('article');
+  card.append(
+    el('h2', recipe.title),
+    el('p', recipe.description),
+    el('p', `Serves ${recipe.servings} · Prep ${recipe.prepMinutes}m · Cook ${recipe.cookMinutes}m`),
+  );
+
+  const ingredients = el('ul');
+  for (const ing of recipe.ingredients) {
+    const amount = ing.quantity === null ? '' : `${ing.quantity} ${ing.unit ?? ''} `;
+    ingredients.append(el('li', `${amount}${ing.item}`));
+  }
+  card.append(el('h3', 'Ingredients'), ingredients);
+
+  const steps = el('ol');
+  for (const step of recipe.steps) {
+    steps.append(el('li', step));
+  }
+  card.append(el('h3', 'Steps'), steps);
+  
+  const notes = el('ul');
+  for (const note of recipe.notes) {
+    notes.append(el('li', note));
+  }
+  card.append(el('h3', 'Notes'), notes);
+
+  return card;
+}
+
 // main form handler
 form.addEventListener('submit', async (e) => {
   e.preventDefault(); // stop page reload
@@ -50,14 +87,17 @@ form.addEventListener('submit', async (e) => {
   const formData = new FormData(form);
 
   try {
-    const response = await fetch('/api/generate-response', {
+    const response = await fetch('/api/recipe', {
       method: 'POST',
       body: formData
     });
     const data = await response.json().catch(() => ({}));
-    responseContent.textContent = response.ok 
-      ? data.text 
-      : data.error ?? 'Something went wrong.';
+
+    if (response.ok) {
+      responseContent.replaceChildren(renderRecipe(data.recipe));
+    } else {
+      responseContent.textContent = data.error ?? 'Something went wrong.';
+    }
   } catch (err) {
     responseContent.textContent = `Request failed: ${String(err)}`
   } finally {

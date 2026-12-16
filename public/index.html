@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Quick App</title>
+<title>Recipe Genie</title>
 
 <style>
   h1 { 
@@ -81,19 +81,18 @@
   </head>
 
   <body>
-    <h1>AI Quick App</h1>
+    <h1>Recipe Genie</h1>
     <div id="responseContent">The response will be displayed here once it's ready.</div>
     <div id="submitForm">
       <form 
         id="myForm" 
         enctype="multipart/form-data" 
       >
-        <textarea 
-          name="textInput" 
-          id="textInput"
-          aria-label="Text to go with your image"
-          placeholder="Add some text to go with your image (optional)..."
-        ></textarea>
+        <label for="servings">Servings:</label>
+        <input 
+          type="number" id="servings" name="servings" 
+          label="Servings" required min="1" max="50"
+        />
       <div id="formActions">
         <div id="imageInputDisplay">
           <label for="imageInput" class="custom-btn">Select img</label>
@@ -101,7 +100,7 @@
             accept="image/png, image/jpeg"
             type="file" 
             id="imageInput" 
-            name="imageInput"
+            name="image"
           />
           <p id="imageSelectedDisplay">No file selected</p>
         </div>
