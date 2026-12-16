@@ -18,9 +18,7 @@ recipeRouter.post("/", upload.single("image"), (req, res) => {
 
   const parsed = RecipeRequestSchema.safeParse(req.body);
   if (!parsed.success) {
-    return res
-      .status(400)
-      .json({ error: "servings must be a whole number from 1 to 50." });
+    return res.status(400).json({ error: "servings must be a whole number from 1 to 50." });
   }
 
   // success path

@@ -7,9 +7,7 @@
     "typescript/no-floating-promises": [
       "warn",
       {
-        "allowForKnownSafeCalls": [
-          { "from": "package", "package": "node:test", "name": ["test"] }
-        ]
+        "allowForKnownSafeCalls": [{ "from": "package", "package": "node:test", "name": ["test"] }]
       }
     ]
   }
