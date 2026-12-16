@@ -50,13 +50,13 @@ form.addEventListener('submit', async (e) => {
   const formData = new FormData(form);
 
   try {
-    const response = await fetch('/api/generate-response', {
+    const response = await fetch('/api/recipe', {
       method: 'POST',
       body: formData
     });
     const data = await response.json().catch(() => ({}));
     responseContent.textContent = response.ok 
-      ? data.text 
+      ? JSON.stringify(data.recipe, null, 2) 
       : data.error ?? 'Something went wrong.';
   } catch (err) {
     responseContent.textContent = `Request failed: ${String(err)}`
