@@ -29,15 +29,15 @@ Source: `docs/design.md` + codebase read on 2026-12-17 (branch `docs/ai-plan`, b
 | F7 | OpenAI SDK defaults: long timeout, retries on | [INFERENCE from SDK docs, verify in P7] | P7 sets explicit timeout + `maxRetries: 0` (we own the retry) |
 | F8 | In-memory rate limit / daily cap / breaker reset on every Railway restart or deploy | design | real backstop is OpenAI dashboard $3 hard limit (manual step in P21) |
 
-### Cost (assumptions: ~400 prompt tokens, ~900 output tokens, no cache; the 20/day cap covers recipes AND tweaks, so there are at most 600 LLM calls/month in total)
+### Cost (assumptions: ~400 prompt tokens, ~900 output tokens, no cache; the 20/day cap counts requests (recipes AND tweaks), and each request can make a second LLM call on BAD_OUTPUT, so there are up to 1,200 LLM calls/month in total)
 
-| Config | Input tokens | $/request | $/month if all 600 calls were vision calls (upper bound) |
+| Config | Input tokens | $/request | $/month if all 1,200 calls were vision calls (upper bound, counts retries) |
 |---|---|---|---|
-| `detail: low` (any size), **chosen (Q3)** | ~3,250 | ~$0.0010 | ~$0.62 |
-| `detail: high/auto`, resized so 1 tile (<=512x512) | ~8,900 | ~$0.0019 | ~$1.13 |
-| `detail: high/auto`, 1024px long edge (2x2 tiles), comparison only | ~25,900 | ~$0.0044 | ~$2.66 |
+| `detail: low` (any size), **chosen (Q3)** | ~3,250 | ~$0.0010 | ~$1.24 |
+| `detail: high/auto`, resized so 1 tile (<=512x512) | ~8,900 | ~$0.0019 | ~$2.25 |
+| `detail: high/auto`, 1024px long edge (2x2 tiles), comparison only | ~25,900 | ~$0.0044 | ~$5.31 |
 
-A tweak (text only, ~1,500 in + ~900 out = ~$0.0008) is cheaper than any vision call, and tweaks share the same 600-call cap, so a mix of recipes and tweaks never exceeds the all-vision figure. With the chosen config the monthly spend is at most ~$0.62 against the $3 budget. The other rows are for comparison only; P6 replaces the template's `detail: "auto"`.
+A tweak (text only, ~1,500 in + ~900 out = ~$0.0008) is cheaper than any vision call, and tweaks share the same 20/day request cap, so a mix of recipes and tweaks never exceeds the all-vision figure. With the chosen config the monthly spend is at most ~$1.24 (up to 1,200 calls, retries included) against the $3 budget. The other rows are for comparison only; P6 replaces the template's `detail: "auto"`.
 
 ### Contrast (WCAG ratio)
 
@@ -66,12 +66,12 @@ A tweak (text only, ~1,500 in + ~900 out = ~$0.0008) is cheaper than any vision 
 |---|---|---|
 | Max upload | 5 MB (already) | `src/config.ts` constants, shared with client |
 | Resize target | 1024 px long edge, JPEG q80, EXIF stripped (settled Q3) | P5 |
-| Vision detail | `low` (settled Q3, about $0.62/month) | P6 |
+| Vision detail | `low` (settled Q3, about $1.24/month with retries) | P6 |
 | Per-IP | 5 / hour, counts recipe + tweak, only calls that would reach OpenAI (settled Q4) | P9 |
 | Global cap | 20 / day, resets at UTC midnight, counts recipe + tweak (settled Q4) | P9 |
 | Request timeout | 30 s, `maxRetries: 0`, retry-once only on BAD_OUTPUT | P7 |
 | Breaker | 3 consecutive AI_UNAVAILABLE/TIMEOUT -> open 5 min -> one probe (settled Q10); NOT_FOOD, BAD_OUTPUT never count | P10 |
-| Tweak text | 300 chars; JSON body limit 16 kb | P8 |
+| Tweak text | 300 chars; JSON body limit 64 kb (a recipe filled to every `RecipeSchema` cap is about 26 KB) | P8 |
 | Servings | 1-50 (already) | schema |
 
 ## 5. Slices (one PR each, ~200 lines is a guide, not a limit)
@@ -140,7 +140,7 @@ Order is a dependency order; run strictly one PR at a time. Every PR: `pnpm form
 - Problem: `POST /api/recipe/tweak` missing.
 - Done when: `src/schemas/tweak.schema.ts` `{ recipe: RecipeSchema, tweaks: string 1..300 }`; `express.json({ limit })` scoped to this route; `RecipeLlm` gains `tweak(recipe, tweaks, { signal })`, a text-only call (signature added here, not guessed in P1); recipe and tweak text delimited as data in prompt; output validated with `RecipeSchema`; same error mapping and disconnect abort as P7. Invariant check on the model output (settled Q9): `servings` must equal the input `servings` (the load-bearing check), and every output ingredient whose `item` equals an input ingredient's `item` after trim + lowercase must keep that ingredient's `scalable` flag. Rephrased, renamed or new ingredients ("all-purpose flour" to "flour") are unconstrained, so the item check is a light safety net, not a guarantee. A violation is treated as BAD_OUTPUT (shares P7's retry-once, then 502), never shown as a card.
 - Out of scope: UI.
-- Checks: oversize body 413; 301-char tweak 400; recipe with 501-char step 400; fake LLM receives no image part; injected "ignore previous instructions" tweak still yields only schema-valid output; fake LLM returning changed `servings` -> retried once then 502 BAD_OUTPUT; fake returning a flipped `scalable` on an ingredient whose `item` matches after trim + lowercase (` Flour ` vs `flour`) -> same; fake returning "flour" for input "all-purpose flour" with any `scalable` -> accepted; fake adding a new ingredient with any `scalable` -> accepted.
+- Checks: a body over 64 KB -> 413; a recipe filled to every `RecipeSchema` cap (about 26 KB of ASCII) plus a 300-char tweak is accepted, not 413; 301-char tweak 400; recipe with 501-char step 400; fake LLM receives no image part; injected "ignore previous instructions" tweak still yields only schema-valid output; fake LLM returning changed `servings` -> retried once then 502 BAD_OUTPUT; fake returning a flipped `scalable` on an ingredient whose `item` matches after trim + lowercase (` Flour ` vs `flour`) -> same; fake returning "flour" for input "all-purpose flour" with any `scalable` -> accepted; fake adding a new ingredient with any `scalable` -> accepted.
 
 **P9. Rate limits**
 - Problem: no abuse protection (design §12).
@@ -259,3 +259,8 @@ Review round 1 (v4):
 - P7: abort upstream call on client disconnect.
 - P9/P10: breaker-open rejections do not consume quota (follows Q4), written into both.
 - P3 `<select>` throwaway accepted. P1's `RecipeLlm` has no tweak method; P8 adds it.
+
+Review round 2 (PR feedback on P0):
+- JSON body limit: 16 kb -> 64 kb. The schema caps allow a recipe of about 26 KB (computed from the max field lengths in `src/schemas/recipe.schema.ts`), so 16 kb would 413 a valid recipe. P8 gains a check for it.
+- Cost: one retry on BAD_OUTPUT doubles upstream calls, so the worst case is up to 1,200 calls, about $1.24/month (was 600 calls, $0.62). The two comparison rows follow ($2.25, $5.31).
+- Habit: test every number a doc states against the code it governs.
