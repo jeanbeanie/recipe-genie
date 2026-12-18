@@ -34,7 +34,7 @@ Most of the best food we encounter doesn't come with a recipe attached. If you h
 | Upstream timeout | 30 s, no SDK retries, one retry only on BAD_OUTPUT |
 | Breaker | 3 consecutive AI_UNAVAILABLE/TIMEOUT failures, open 5 min, then one probe |
 | Tweak text | 300 chars |
-| JSON body limit | 16 kb |
+| JSON body limit | 64 kb (a recipe filled to every schema cap is about 26 KB) |
 | Servings | 1-50 |
 
 Requests rejected before OpenAI (validation, size, type, breaker-open) consume no quota.
@@ -43,17 +43,17 @@ Requests rejected before OpenAI (validation, size, type, breaker-open) consume n
 - $0.15 per 1M input tokens, $0.075 per 1M cached input tokens, and $0.60 per 1M output tokens via OpenAI.
 - daily cap of 20 requests, counting recipe and tweak requests together (resets at UTC midnight); $3 monthly spend limit
 
-Assumptions: about 400 prompt tokens and about 900 output tokens per call, no cache. The 20/day cap covers recipes and tweaks together, so there are at most 600 LLM calls/month.
+Assumptions: about 400 prompt tokens and about 900 output tokens per call, no cache. The 20/day cap counts requests (recipes and tweaks together), and each request can make a second LLM call (the one retry on BAD_OUTPUT), so there are up to 1,200 LLM calls/month.
 
-| Config | Input tokens | $/request | $/month if all 600 calls were vision calls (upper bound) |
+| Config | Input tokens | $/request | $/month if all 1,200 calls were vision calls (upper bound, counts retries) |
 |---|---|---|---|
-| `detail: low` (any size), **chosen** | ~3,250 | ~$0.0010 | ~$0.62 |
-| `detail: high/auto`, resized to 1 tile (<=512x512), comparison only | ~8,900 | ~$0.0019 | ~$1.13 |
-| `detail: high/auto`, 1024 px long edge (2x2 tiles), comparison only | ~25,900 | ~$0.0044 | ~$2.66 |
+| `detail: low` (any size), **chosen** | ~3,250 | ~$0.0010 | ~$1.24 |
+| `detail: high/auto`, resized to 1 tile (<=512x512), comparison only | ~8,900 | ~$0.0019 | ~$2.25 |
+| `detail: high/auto`, 1024 px long edge (2x2 tiles), comparison only | ~25,900 | ~$0.0044 | ~$5.31 |
 
-A tweak (text only, about 1,500 in and 900 out) costs about $0.0008, cheaper than any vision call, and shares the same 600-call cap.
+A tweak (text only, about 1,500 in and 900 out) costs about $0.0008 per call, cheaper than any vision call, and shares the same 20/day request cap.
 
-Conclusion: at most about $0.62/month against the $3 budget. In-memory limits reset on restart or deploy, so the real backstop is the OpenAI dashboard $3 hard limit (set manually at deploy).
+Conclusion: up to 1,200 calls, about $1.24/month with `detail: low`, against the $3 budget. In-memory limits reset on restart or deploy, so the real backstop is the OpenAI dashboard $3 hard limit (set manually at deploy).
 
 ## 5. Tech Stack
 - built on top of existing template (Node, TypeScript backend, React + Vite client in `client/`)
@@ -127,7 +127,7 @@ Recipe, plus `isFood: boolean`, enforced with OpenAI structured outputs and vali
   - (c) check file type by its real bytes, not the file extension
 - rate limit (per IP 5/hour plus a global 20/day cap, both counting recipe and tweak requests, in memory) LLM requests to prevent bots/spammers from abusing app
 - secrets will live in a git ignored env file
-- the client sends back the recipe, so it's untrusted input. Validate it with the same zod schema, cap the field lengths (tweak 300 chars, JSON body 16 kb, see §4), and treat it as data in the prompt (prompt injection).
+- the client sends back the recipe, so it's untrusted input. Validate it with the same zod schema, cap the field lengths (tweak 300 chars, JSON body 64 kb, see §4), and treat it as data in the prompt (prompt injection).
 
 ## 13. Design (UI)
 - color palette: #cc1236, #eeb480, #051230
