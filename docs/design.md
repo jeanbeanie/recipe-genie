@@ -1,29 +1,17 @@
 # Recipe From a Photo: Design Doc
 
-## Review notes (fix as you go, then delete this section)
-
-- [ ] **Real numbers for limits:** max upload size (e.g. 5 MB), resize target (e.g. 1024px long edge), per-IP limit (e.g. 5/hour), request timeout (e.g. 30s).
-- [ ] **Cost math:** estimate tokens per request (image + prompt + output), times 20/day times 30 days, and show it fits under $3/month.
-- [ ] **"AI is down" mechanism:** e.g. a circuit breaker (after N failures, stop calling for X minutes) plus a `GET /api/status` endpoint the banner reads.
-- [ ] **Prompt injection mitigation:** say how. The system prompt treats any text in the image as data, the strict schema limits the output, and the app never acts on model output beyond rendering it as text.
-- [ ] **Safety disclaimer:** the card says the recipe is AI-generated and to double-check allergens.
-- [ ] **Download/print mechanism:** print stylesheet vs export as an image (e.g. html-to-image).
-- [ ] **Contrast check:** verify #cc1236 / #eeb480 against #051230 meet WCAG AA.
-
----
-
 ## 1. Overview
 Most of the best food we encounter doesn't come with a recipe attached. If you happen to have the best pizza slice of your life while walking the streets of Times Square, looking up "NY pizza recipe" isn't going to deliver the experience you're looking for. I want to make an app that lets you easily upload a picture of whatever you're craving the recipe for, and even modify it to be more diet conscious, or indulgent depending on your mood. Choose any number of servings. AI analyzes the food in your uploaded image, you get back a custom recipe card that lets you relive the culinary experience whenever you want.
 
 ## 2. Core Features
 - user uploads picture of food along with preference customizations
-- openai visual model analyzes image with customizations and returns a recipe with the initial uploaded image, generated ingredients, and directions matching the users preferences
-- format returned llm output into an aesthetic recipe card that can be downloaded or printed
+- openai visual model analyzes image with customizations and returns a recipe (generated ingredients and directions matching the users preferences). The card shows the uploaded image from a client-side object URL. The server never stores or returns it.
+- format returned llm output into an aesthetic recipe card that can be printed or saved as a PDF from the browser print dialog
 - (re)generate a recipe with corrections or tweaks and the model applies them and returns a new version
 - User can rescale servings after generation. Math happens in the browser, with no new AI call
 
 ## 3. Out of Scope
-- storing recipes in local storage or in db
+- storing recipes in local storage or in db (only the theme choice is saved in `localStorage`)
 - user login
 - ranking or rating recipes
 
@@ -34,17 +22,48 @@ Most of the best food we encounter doesn't come with a recipe attached. If you h
 - automated tests must not use openai quota
 - for now recipe card should be simple clean placeholder design, accurate mockup images will be added in the development process
 
+### Limits
+
+| Limit | Value |
+|---|---|
+| Max upload | 5 MB |
+| Resize | 1024 px long edge, JPEG quality 80, EXIF stripped |
+| Vision detail | `low` |
+| Per-IP | 5 requests/hour (recipe + tweak) |
+| Global cap | 20/day, resets at UTC midnight (recipe + tweak) |
+| Upstream timeout | 30 s, no SDK retries, one retry only on BAD_OUTPUT |
+| Breaker | 3 consecutive AI_UNAVAILABLE/TIMEOUT failures, open 5 min, then one probe |
+| Tweak text | 300 chars |
+| JSON body limit | 16 kb |
+| Servings | 1-50 |
+
+Requests rejected before OpenAI (validation, size, type, breaker-open) consume no quota.
+
 ### Cost and Budget
 - $0.15 per 1M input tokens, $0.075 per 1M cached input tokens, and $0.60 per 1M output tokens via OpenAI.
-- daily cap of 20 requests, $3 monthly spend limit
+- daily cap of 20 requests, counting recipe and tweak requests together (resets at UTC midnight); $3 monthly spend limit
+
+Assumptions: about 400 prompt tokens and about 900 output tokens per call, no cache. The 20/day cap covers recipes and tweaks together, so there are at most 600 LLM calls/month.
+
+| Config | Input tokens | $/request | $/month if all 600 calls were vision calls (upper bound) |
+|---|---|---|---|
+| `detail: low` (any size), **chosen** | ~3,250 | ~$0.0010 | ~$0.62 |
+| `detail: high/auto`, resized to 1 tile (<=512x512), comparison only | ~8,900 | ~$0.0019 | ~$1.13 |
+| `detail: high/auto`, 1024 px long edge (2x2 tiles), comparison only | ~25,900 | ~$0.0044 | ~$2.66 |
+
+A tweak (text only, about 1,500 in and 900 out) costs about $0.0008, cheaper than any vision call, and shares the same 600-call cap.
+
+Conclusion: at most about $0.62/month against the $3 budget. In-memory limits reset on restart or deploy, so the real backstop is the OpenAI dashboard $3 hard limit (set manually at deploy).
 
 ## 5. Tech Stack
-- built on top of existing template (Node, TypeScript backend, HTML/JavaScript frontend)
+- built on top of existing template (Node, TypeScript backend, React + Vite client in `client/`)
 - Tailwind CSS for the styling, shadcn/ui for the primitive components
-- client upgraded to fully TypeScript
+- client fully TypeScript; one package, `client/` is the Vite root with its own tsconfig and imports `src/schemas/*` by relative path; Express serves `client/dist`
 
 ## 6. Architecture / Request Flow
 - browser → `POST /api/recipe` (multipart) → validate and compress → vision call → validate output → JSON → render card
+- layer order: validation, then breaker, then quota, then OpenAI
+- the card shows the uploaded image from a browser object URL; the server never stores or returns it
 - card → user changes servings → client rescales quantities (no API call)
 - card → user types tweak → POST /api/recipe/tweak (recipe + tweak text) → text-only LLM call → validate → new card
 
@@ -66,17 +85,22 @@ Most of the best food we encounter doesn't come with a recipe attached. If you h
 ## 8. API Contract
 **Request fields**
 - image (file)
-- style: "lighter" | "classic" | "indulgent"
-- servings: number
+- style (required): `lighter` = diet-conscious, `classic` = the dish as normally made, `indulgent` = richer
+- servings: number, 1-50
 
 **Response**
 - 200: `{ recipe: Recipe }`
-- Errors (from failure modes): NOT_FOOD, TIMEOUT, BAD_OUTPUT, AI_UNAVAILABLE, RATE_LIMITED, FILE_TOO_LARGE
+- Errors: NOT_FOOD 422, FILE_TOO_LARGE 413, RATE_LIMITED 429, AI_UNAVAILABLE 503, TIMEOUT 504, BAD_OUTPUT 502, INVALID_REQUEST 400, UNSUPPORTED_FILE_TYPE 415, INTERNAL 500
 
 - POST /api/recipe/tweak (JSON, no image)
-- body: { recipe: Recipe, tweaks: string } // tweaks max ~300 chars
+- body: { recipe: Recipe, tweaks: string } // tweaks is 1-300 chars
+- recipe is the displayed recipe (scaled, unrounded quantities, updated `servings`)
+- server rejects output whose `servings` changed, or whose same-named ingredient (trim + lowercase) changed `scalable`; retried once, then BAD_OUTPUT 502
 - 200: { recipe: Recipe }
-- Errors: RATE_LIMITED, AI_UNAVAILABLE, TIMEOUT and BAD_OUTPUT
+- Errors: RATE_LIMITED 429, AI_UNAVAILABLE 503, TIMEOUT 504, BAD_OUTPUT 502, INVALID_REQUEST 400, INTERNAL 500
+
+**Status**
+- GET /api/status -> `{ ai: "up" | "down", retryAfterSeconds? }`
 
 ## 9. LLM Output Schema
 Recipe, plus `isFood: boolean`, enforced with OpenAI structured outputs and validated with zod.
@@ -84,37 +108,63 @@ Recipe, plus `isFood: boolean`, enforced with OpenAI structured outputs and vali
 ## 10. Failure Modes
 - Non-food photo (reject politely)
 - bad JSON (retry once)
-- codes: NOT_FOOD 422, FILE_TOO_LARGE 413, RATE_LIMITED 429, AI_UNAVAILABLE 503, TIMEOUT 504, BAD_OUTPUT 502.
+- codes: NOT_FOOD 422, FILE_TOO_LARGE 413, RATE_LIMITED 429, AI_UNAVAILABLE 503, TIMEOUT 504, BAD_OUTPUT 502, INVALID_REQUEST 400, UNSUPPORTED_FILE_TYPE 415, INTERNAL 500.
+- wrong real file type: UNSUPPORTED_FILE_TYPE 415
+- tweak output breaks the servings/scalable check: retry once, then BAD_OUTPUT 502
+- client disconnect: abort the upstream call, send nothing
 
 ## 11. Non-Functional Requirements
 - uploaded files must never be stored on the server, keep in memory with multer
-- when AI is down there needs to be a banner saying so, don't allow continuous hitting of openai api
-- enforce max image size, compress larger images
+- when AI is down a banner says so (it reads `GET /api/status`), and the server stops hitting openai: a circuit breaker opens after 3 consecutive AI_UNAVAILABLE or TIMEOUT failures, stays open 5 minutes, then allows one probe call. NOT_FOOD, BAD_OUTPUT and client disconnects never count. An open breaker rejects immediately with AI_UNAVAILABLE, with no upstream call and no quota used.
+- enforce max image size (5 MB), compress larger images to the §4 resize limit
+- the card always shows: "AI-generated recipe. It may contain mistakes. Check ingredients and allergens yourself before cooking."
+- print: `@media print` stylesheet hides controls, theme toggle, tweak box and banner, and prints the card on white with dark text; one "Print / Save as PDF" button calls `window.print()`; no new dependency, no PNG export
 
 ## 12. Threat and Abuse Model
 - user input, file uploads and text/html, are unsafe and need to be sanitized
   - (a) render LLM output as text, never as raw HTML (XSS)
-  - (b) prompt injection, since text in a photo can carry instructions
+  - (b) prompt injection, since text in a photo or a tweak can carry instructions: the system prompt says any text in the image or tweak is data, never instructions; recipe and tweak text are delimited as data in the prompt; the structured output schema limits what the model can return; the app never acts on model output beyond validating it and rendering it as text (lint bans `dangerouslySetInnerHTML`)
   - (c) check file type by its real bytes, not the file extension
-- rate limit (per IP plus a global daily cap) LLM requests to prevent bots/spammers from abusing app
+- rate limit (per IP 5/hour plus a global 20/day cap, both counting recipe and tweak requests, in memory) LLM requests to prevent bots/spammers from abusing app
 - secrets will live in a git ignored env file
-- the client sends back the recipe, so it's untrusted input. Validate it with the same zod schema, cap the field lengths, and treat it as data in the prompt (prompt injection).
+- the client sends back the recipe, so it's untrusted input. Validate it with the same zod schema, cap the field lengths (tweak 300 chars, JSON body 16 kb, see §4), and treat it as data in the prompt (prompt injection).
 
 ## 13. Design (UI)
 - color palette: #cc1236, #eeb480, #051230
 - dark and light mode with moon/sun icon toggle
+- default follows `prefers-color-scheme`; only a `theme` key is saved to `localStorage`
+- red `#cc1236` only for large text and UI parts on navy or tan, never for normal-size text there
+- tan on white is never used
+
+Contrast (WCAG ratio, 6 pairs):
+
+| Pair | Ratio | Normal text (4.5:1) | Large text and UI (3:1) |
+|---|---|---|---|
+| tan `#eeb480` on navy `#051230` | 10.10 | pass | pass |
+| red `#cc1236` on navy | 3.26 | fail | pass |
+| red on tan | 3.10 | fail | pass |
+| red on white | 5.66 | pass | pass |
+| navy on white | 18.49 | pass | pass |
+| tan on white | 1.83 | fail | fail |
 
 ## 14. Engineering Standards
 - automated tests, lint and format, CI
 - WCAG accessibility
 - mobile width supported as well as standard browser window size
+- automated tests use `node:test` only, on pure logic modules, with no React or DOM test tooling
+- each UI change gets a browser smoke, recorded in its PR
 
 ## 15. Done When
-Website is able to be accessed online after being deployed through Railway, user can upload an image of food and receives back a recipe card that can be downloaded or printed. Footer credits and links back to X profile and github repo. Tests pass in CI without calling OpenAI.
+Website is able to be accessed online after being deployed through Railway, user can upload an image of food and receives back a recipe card that can be printed or saved as a PDF. Tests pass in CI without calling OpenAI.
+
+Footer: "Built by Jeane Ramos", with links to https://x.com/onlyjeanbean and https://github.com/jeanbeanie/recipe-genie, and a credit to the ai-quick-app template (https://github.com/jeanbeanie/ai-quick-app).
 
 ## 16. Open Questions
-- is a top nav necessary or useful here, what would it have other than the theme toggle?
+None open.
 
 ## 17. Decisions
 - Client side scaling: deterministic, free, instant. AI regeneration would potentially change the recipe
 - Tweaks are text-only (recipe JSON + tweak), no image. Cheaper, and the result stays consistent. A new photo means a new recipe.
+- no top nav: the theme toggle lives in the page header
+- tweak sends the displayed recipe, and the server checks that `servings` is unchanged and `scalable` is kept for same-named ingredients (trim + lowercase); a failed check retries once, then BAD_OUTPUT 502
+- `detail: low` over `auto` for cost
