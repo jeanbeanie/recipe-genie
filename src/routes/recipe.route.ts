@@ -1,26 +1,34 @@
 import { Router } from "express";
 import { z } from "zod";
 import { upload } from "../middleware/upload";
-import { mockRecipe } from "../fixtures/recipe.fixture";
+import type { RecipeLlm } from "../llm/recipeLlm";
 
 const RecipeRequestSchema = z.object({
   servings: z.coerce.number().int().min(1).max(50),
 });
 
-export const recipeRouter = Router();
+export function createRecipeRouter(llm: RecipeLlm): Router {
+  const router = Router();
 
-// POST /api/recipe
-recipeRouter.post("/", upload.single("image"), (req, res) => {
-  // no file uploaded
-  if (!req.file) {
-    return res.status(400).json({ error: "no image file uploaded." });
-  }
+  // POST /api/recipe
+  router.post("/", upload.single("image"), async (req, res) => {
+    // no file uploaded
+    if (!req.file) {
+      return res.status(400).json({ error: "no image file uploaded." });
+    }
 
-  const parsed = RecipeRequestSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return res.status(400).json({ error: "servings must be a whole number from 1 to 50." });
-  }
+    const parsed = RecipeRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "servings must be a whole number from 1 to 50." });
+    }
 
-  // success path
-  res.json({ recipe: { ...mockRecipe, servings: parsed.data.servings } });
-});
+    // success path
+    const recipe = await llm.generateFromImage({
+      image: { buffer: req.file.buffer, mimeType: req.file.mimetype },
+      servings: parsed.data.servings,
+    });
+    res.json({ recipe: { ...recipe, servings: parsed.data.servings } });
+  });
+
+  return router;
+}

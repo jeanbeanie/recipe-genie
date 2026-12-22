@@ -1,6 +1,6 @@
 import multer from "multer";
 
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 10MB
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
 
 export const upload = multer({
   storage: multer.memoryStorage(), // keep file in memory as a Buffer
