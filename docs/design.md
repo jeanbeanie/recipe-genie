@@ -91,6 +91,7 @@ Conclusion: up to 1,200 calls, about $1.24/month with `detail: low`, against the
 **Response**
 - 200: `{ recipe: Recipe }`
 - Errors: NOT_FOOD 422, FILE_TOO_LARGE 413, RATE_LIMITED 429, AI_UNAVAILABLE 503, TIMEOUT 504, BAD_OUTPUT 502, INVALID_REQUEST 400, UNSUPPORTED_FILE_TYPE 415, INTERNAL 500
+- Error body (all endpoints): `{ error: { code, message } }`, where `code` is one of the codes listed for that endpoint and `message` is plain text safe to show the user
 
 - POST /api/recipe/tweak (JSON, no image)
 - body: { recipe: Recipe, tweaks: string } // tweaks is 1-300 chars

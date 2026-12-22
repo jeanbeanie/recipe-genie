@@ -44,6 +44,8 @@ test("POST /api/recipe with 0 servings returns 400 error", async (t) => {
 
   assert.equal(response.status, 400);
   const json = await response.json();
-  assert.deepEqual(json, { error: "servings must be a whole number from 1 to 50." });
+  assert.deepEqual(json, {
+    error: { code: "INVALID_REQUEST", message: "servings must be a whole number from 1 to 50." },
+  });
   assert.equal(llm.calls.length, 0);
 });

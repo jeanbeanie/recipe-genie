@@ -99,7 +99,7 @@ form.addEventListener("submit", async (e) => {
     if (response.ok) {
       responseContent.replaceChildren(renderRecipe(data.recipe));
     } else {
-      responseContent.textContent = data.error ?? "Something went wrong.";
+      responseContent.textContent = data.error?.message ?? "Something went wrong.";
     }
   } catch (err) {
     responseContent.textContent = `Request failed: ${String(err)}`;
