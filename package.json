@@ -10,7 +10,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc",
     "lint": "oxlint --type-aware --deny-warnings",
-    "test": "OPENAI_API_KEY=test-key tsx --test --test-concurrency=1 src/app.test.ts",
+    "test": "tsx --test --test-concurrency=1 \"src/**/*.test.ts\"",
     "start": "tsx ./src/server.ts"
   },
   "keywords": [],
