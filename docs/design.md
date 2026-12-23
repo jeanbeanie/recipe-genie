@@ -3,6 +3,12 @@
 ## 1. Overview
 Most of the best food we encounter doesn't come with a recipe attached. If you happen to have the best pizza slice of your life while walking the streets of Times Square, looking up "NY pizza recipe" isn't going to deliver the experience you're looking for. I want to make an app that lets you easily upload a picture of whatever you're craving the recipe for, and even modify it to be more diet conscious, or indulgent depending on your mood. Choose any number of servings. AI analyzes the food in your uploaded image, you get back a custom recipe card that lets you relive the culinary experience whenever you want.
 
+### 1.a User Stories
+- As a home cook, I want to upload a photo of a dish so I can get a recipe inspired by the food I’m craving.
+- As a user, I want to choose a lighter, classic, or indulgent style and set servings so the recipe fits my preferences and group size.
+- As a user, I want to adjust a generated recipe with written tweaks so I can refine it without starting over.
+- As a user, I want to print or save the recipe as a PDF so I can use it in the kitchen.
+
 ## 2. Core Features
 - user uploads picture of food along with preference customizations
 - openai visual model analyzes image with customizations and returns a recipe (generated ingredients and directions matching the users preferences). The card shows the uploaded image from a client-side object URL. The server never stores or returns it.
@@ -14,6 +20,8 @@ Most of the best food we encounter doesn't come with a recipe attached. If you h
 - storing recipes in local storage or in db (only the theme choice is saved in `localStorage`)
 - user login
 - ranking or rating recipes
+- sharing recipe through link
+- specify dietary restrictions or ingredients to avoid (The app should clearly communicate that AI output is not a guarantee of allergen safety.)
 
 ## 4. Constraints
 - site is using personal openai api for now, with extremely limited resources
