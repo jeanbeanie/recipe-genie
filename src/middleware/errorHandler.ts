@@ -16,6 +16,14 @@ function fromMulterError(err: multer.MulterError): AppError {
   return new AppError("INVALID_REQUEST", "Invalid upload.");
 }
 
+// client errors from Express internals (static files, body parsers) keep Express's own response
+function hasClientErrorStatus(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const { status, statusCode } = err as { status?: unknown; statusCode?: unknown };
+  const code = typeof status === "number" ? status : statusCode;
+  return typeof code === "number" && code >= 400 && code <= 499;
+}
+
 // the only place that writes an error response; unknown errors are logged, never sent
 export function errorHandler(err: unknown, _req: Request, res: Response, next: NextFunction): void {
   if (res.headersSent) {
@@ -28,6 +36,9 @@ export function errorHandler(err: unknown, _req: Request, res: Response, next: N
     appError = err;
   } else if (err instanceof multer.MulterError) {
     appError = fromMulterError(err);
+  } else if (hasClientErrorStatus(err)) {
+    next(err);
+    return;
   } else {
     console.error(err);
     appError = new AppError("INTERNAL", INTERNAL_MESSAGE);

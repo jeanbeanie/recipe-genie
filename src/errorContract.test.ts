@@ -112,3 +112,18 @@ test("another multer rejection returns 400 INVALID_REQUEST", async (t) => {
   await expectError(response, 400, "INVALID_REQUEST", "Invalid upload.");
   assert.equal(llm.calls.length, 0);
 });
+
+test("client error from static file serving is not turned into 500 INTERNAL", async (t) => {
+  const logMock = t.mock.method(console, "error", () => undefined);
+  // Express logs handed-off errors itself unless env is "test"; read when the app is created
+  const nodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "test";
+  t.after(() => {
+    if (nodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = nodeEnv;
+  });
+  const url = await startApp(t, new FakeRecipeLlm());
+  const response = await fetch(`${url}/index.html`, { headers: { Range: "bytes=99999999-" } });
+  assert.equal(response.status, 416);
+  assert.equal(logMock.mock.callCount(), 0);
+});
