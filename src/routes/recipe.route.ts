@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { upload } from "../middleware/upload";
+import { AppError } from "../errors/appError";
 import type { RecipeLlm } from "../llm/recipeLlm";
 
 const RecipeRequestSchema = z.object({
@@ -14,12 +15,12 @@ export function createRecipeRouter(llm: RecipeLlm): Router {
   router.post("/", upload.single("image"), async (req, res) => {
     // no file uploaded
     if (!req.file) {
-      return res.status(400).json({ error: "no image file uploaded." });
+      throw new AppError("INVALID_REQUEST", "no image file uploaded.");
     }
 
     const parsed = RecipeRequestSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: "servings must be a whole number from 1 to 50." });
+      throw new AppError("INVALID_REQUEST", "servings must be a whole number from 1 to 50.");
     }
 
     // success path

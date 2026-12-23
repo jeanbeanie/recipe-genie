@@ -1,0 +1,129 @@
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
+import { createApp } from "./app";
+import { AppError } from "./errors/appError";
+import { FakeRecipeLlm } from "./fixtures/recipeLlm.fixture";
+import type { RecipeLlm } from "./llm/recipeLlm";
+import { MAX_IMAGE_BYTES } from "./middleware/upload";
+import { ErrorBodySchema, ErrorCodeSchema, type ErrorCode } from "./schemas/error.schema";
+
+// independent copy of the spec in docs/design.md section 8 (not imported from HTTP_STATUS)
+const EXPECTED_STATUS: Record<ErrorCode, number> = {
+  NOT_FOOD: 422,
+  FILE_TOO_LARGE: 413,
+  RATE_LIMITED: 429,
+  AI_UNAVAILABLE: 503,
+  TIMEOUT: 504,
+  BAD_OUTPUT: 502,
+  INVALID_REQUEST: 400,
+  UNSUPPORTED_FILE_TYPE: 415,
+  INTERNAL: 500,
+};
+
+async function startApp(t: TestContext, llm: RecipeLlm): Promise<string> {
+  const server = createApp({ llm }).listen(0);
+  t.after(() => server.close());
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  return `http://localhost:${port}`;
+}
+
+function uploadForm(file: { field: string; bytes: number } | null): FormData {
+  const body = new FormData();
+  body.append("servings", "4");
+  if (file !== null) {
+    body.append(
+      file.field,
+      new Blob([new Uint8Array(file.bytes)], { type: "image/png" }),
+      "pizza.png",
+    );
+  }
+  return body;
+}
+
+function failingLlm(error: Error): RecipeLlm {
+  return { generateFromImage: () => Promise.reject(error) };
+}
+
+async function expectError(
+  response: Response,
+  status: number,
+  code: ErrorCode,
+  message: string,
+): Promise<void> {
+  assert.equal(response.status, status);
+  const json = await response.json();
+  assert.deepEqual(json, { error: { code, message } });
+  assert.ok(ErrorBodySchema.safeParse(json).success);
+}
+
+for (const code of ErrorCodeSchema.options) {
+  test(`${code} is sent as ${EXPECTED_STATUS[code]}`, async (t) => {
+    const url = await startApp(t, failingLlm(new AppError(code, `message for ${code}`)));
+    const response = await fetch(`${url}/api/recipe`, {
+      method: "POST",
+      body: uploadForm({ field: "image", bytes: 3 }),
+    });
+    await expectError(response, EXPECTED_STATUS[code], code, `message for ${code}`);
+  });
+}
+
+test("unknown thrown error returns 500 INTERNAL and leaks nothing", async (t) => {
+  const logMock = t.mock.method(console, "error", () => undefined);
+  const error = new Error("secret-detail at /srv/app/secret.ts");
+  const url = await startApp(t, failingLlm(error));
+  const response = await fetch(`${url}/api/recipe`, {
+    method: "POST",
+    body: uploadForm({ field: "image", bytes: 3 }),
+  });
+  await expectError(response, 500, "INTERNAL", "Something went wrong.");
+  assert.equal(logMock.mock.callCount(), 1);
+  assert.equal(logMock.mock.calls[0]?.arguments[0], error);
+});
+
+test("request without an image returns 400 INVALID_REQUEST", async (t) => {
+  const llm = new FakeRecipeLlm();
+  const url = await startApp(t, llm);
+  const response = await fetch(`${url}/api/recipe`, { method: "POST", body: uploadForm(null) });
+  await expectError(response, 400, "INVALID_REQUEST", "no image file uploaded.");
+  assert.equal(llm.calls.length, 0);
+});
+
+test("image over the size limit returns 413 FILE_TOO_LARGE", async (t) => {
+  const llm = new FakeRecipeLlm();
+  const url = await startApp(t, llm);
+  const response = await fetch(`${url}/api/recipe`, {
+    method: "POST",
+    body: uploadForm({ field: "image", bytes: MAX_IMAGE_BYTES + 1 }),
+  });
+  await expectError(response, 413, "FILE_TOO_LARGE", "Image is too large (max 5MB).");
+  assert.equal(llm.calls.length, 0);
+});
+
+test("another multer rejection returns 400 INVALID_REQUEST", async (t) => {
+  const llm = new FakeRecipeLlm();
+  const url = await startApp(t, llm);
+  const response = await fetch(`${url}/api/recipe`, {
+    method: "POST",
+    body: uploadForm({ field: "photo", bytes: 3 }),
+  });
+  await expectError(response, 400, "INVALID_REQUEST", "Invalid upload.");
+  assert.equal(llm.calls.length, 0);
+});
+
+test("client error from static file serving is not turned into 500 INTERNAL", async (t) => {
+  const logMock = t.mock.method(console, "error", () => undefined);
+  // Express logs handed-off errors itself unless env is "test"; read when the app is created
+  const nodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "test";
+  t.after(() => {
+    if (nodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = nodeEnv;
+  });
+  const url = await startApp(t, new FakeRecipeLlm());
+  const response = await fetch(`${url}/index.html`, { headers: { Range: "bytes=99999999-" } });
+  assert.equal(response.status, 416);
+  assert.equal(logMock.mock.callCount(), 0);
+});
