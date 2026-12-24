@@ -6,7 +6,7 @@ import { createApp } from "./app";
 import { AppError } from "./errors/appError";
 import { FakeRecipeLlm } from "./fixtures/recipeLlm.fixture";
 import type { RecipeLlm } from "./llm/recipeLlm";
-import { MAX_IMAGE_BYTES } from "./middleware/upload";
+import { MAX_IMAGE_BYTES } from "./config";
 import { ErrorBodySchema, ErrorCodeSchema, type ErrorCode } from "./schemas/error.schema";
 
 // independent copy of the spec in docs/design.md section 8 (not imported from HTTP_STATUS)
