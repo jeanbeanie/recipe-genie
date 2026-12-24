@@ -1,12 +1,8 @@
 import { Router } from "express";
-import { z } from "zod";
 import { upload } from "../middleware/upload";
 import { AppError } from "../errors/appError";
 import type { RecipeLlm } from "../llm/recipeLlm";
-
-const RecipeRequestSchema = z.object({
-  servings: z.coerce.number().int().min(1).max(50),
-});
+import { RecipeRequestSchema } from "../schemas/recipeRequest.schema";
 
 export function createRecipeRouter(llm: RecipeLlm): Router {
   const router = Router();
@@ -20,7 +16,9 @@ export function createRecipeRouter(llm: RecipeLlm): Router {
 
     const parsed = RecipeRequestSchema.safeParse(req.body);
     if (!parsed.success) {
-      throw new AppError("INVALID_REQUEST", "servings must be a whole number from 1 to 50.");
+      // every issue carries its own field's message, in field order
+      const message = parsed.error.issues.map((issue) => issue.message).join(" ");
+      throw new AppError("INVALID_REQUEST", message);
     }
 
     // success path

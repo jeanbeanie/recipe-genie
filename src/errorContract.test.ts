@@ -6,7 +6,7 @@ import { createApp } from "./app";
 import { AppError } from "./errors/appError";
 import { FakeRecipeLlm } from "./fixtures/recipeLlm.fixture";
 import type { RecipeLlm } from "./llm/recipeLlm";
-import { MAX_IMAGE_BYTES } from "./middleware/upload";
+import { MAX_IMAGE_BYTES } from "./config";
 import { ErrorBodySchema, ErrorCodeSchema, type ErrorCode } from "./schemas/error.schema";
 
 // independent copy of the spec in docs/design.md section 8 (not imported from HTTP_STATUS)
@@ -22,6 +22,12 @@ const EXPECTED_STATUS: Record<ErrorCode, number> = {
   INTERNAL: 500,
 };
 
+// independent copies of the request messages in docs/design.md (not imported from the schema)
+const STYLE_MESSAGE = "style must be one of lighter, classic or indulgent.";
+const SERVINGS_MESSAGE = "servings must be a whole number from 1 to 50.";
+
+const VALID_FIELDS = { servings: "4", style: "classic" };
+
 async function startApp(t: TestContext, llm: RecipeLlm): Promise<string> {
   const server = createApp({ llm }).listen(0);
   t.after(() => server.close());
@@ -30,9 +36,14 @@ async function startApp(t: TestContext, llm: RecipeLlm): Promise<string> {
   return `http://localhost:${port}`;
 }
 
-function uploadForm(file: { field: string; bytes: number } | null): FormData {
+function uploadForm(
+  file: { field: string; bytes: number } | null,
+  fields: Record<string, string> = VALID_FIELDS,
+): FormData {
   const body = new FormData();
-  body.append("servings", "4");
+  for (const [name, value] of Object.entries(fields)) {
+    body.append(name, value);
+  }
   if (file !== null) {
     body.append(
       file.field,
@@ -57,6 +68,21 @@ async function expectError(
   const json = await response.json();
   assert.deepEqual(json, { error: { code, message } });
   assert.ok(ErrorBodySchema.safeParse(json).success);
+}
+
+async function expectRejected(
+  t: TestContext,
+  fields: Record<string, string>,
+  message: string,
+): Promise<void> {
+  const llm = new FakeRecipeLlm();
+  const url = await startApp(t, llm);
+  const response = await fetch(`${url}/api/recipe`, {
+    method: "POST",
+    body: uploadForm({ field: "image", bytes: 3 }, fields),
+  });
+  await expectError(response, 400, "INVALID_REQUEST", message);
+  assert.equal(llm.calls.length, 0);
 }
 
 for (const code of ErrorCodeSchema.options) {
@@ -126,4 +152,41 @@ test("client error from static file serving is not turned into 500 INTERNAL", as
   const response = await fetch(`${url}/index.html`, { headers: { Range: "bytes=99999999-" } });
   assert.equal(response.status, 416);
   assert.equal(logMock.mock.callCount(), 0);
+});
+
+test("request without a style returns 400 INVALID_REQUEST", async (t) => {
+  await expectRejected(t, { servings: "4" }, STYLE_MESSAGE);
+});
+
+for (const style of ["spicy", "Classic", ""]) {
+  test(`style "${style}" returns 400 INVALID_REQUEST`, async (t) => {
+    await expectRejected(t, { servings: "4", style }, STYLE_MESSAGE);
+  });
+}
+
+test("invalid style and invalid servings report both problems, style first", async (t) => {
+  await expectRejected(
+    t,
+    { servings: "0", style: "spicy" },
+    `${STYLE_MESSAGE} ${SERVINGS_MESSAGE}`,
+  );
+});
+
+// missing servings is null: the field is left out of the request
+for (const servings of ["51", "4.5", "abc", null]) {
+  test(`servings ${JSON.stringify(servings)} returns 400 INVALID_REQUEST`, async (t) => {
+    const fields = servings === null ? { style: "classic" } : { servings, style: "classic" };
+    await expectRejected(t, fields, SERVINGS_MESSAGE);
+  });
+}
+
+test("request without an image reports the image before anything else", async (t) => {
+  const llm = new FakeRecipeLlm();
+  const url = await startApp(t, llm);
+  const response = await fetch(`${url}/api/recipe`, {
+    method: "POST",
+    body: uploadForm(null, { servings: "4" }),
+  });
+  await expectError(response, 400, "INVALID_REQUEST", "no image file uploaded.");
+  assert.equal(llm.calls.length, 0);
 });

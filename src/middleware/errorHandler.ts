@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import multer from "multer";
 import { AppError, HTTP_STATUS } from "../errors/appError";
 import type { ErrorBody } from "../schemas/error.schema";
-import { MAX_IMAGE_BYTES } from "./upload";
+import { MAX_IMAGE_BYTES } from "../config";
 
 const INTERNAL_MESSAGE = "Something went wrong.";
 
