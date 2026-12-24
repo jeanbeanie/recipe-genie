@@ -22,7 +22,7 @@ const EXPECTED_STATUS: Record<ErrorCode, number> = {
   INTERNAL: 500,
 };
 
-// independent copies of the request messages in docs/design.md (not imported from the schema)
+// independent copies of the request messages (not imported from the schema)
 const STYLE_MESSAGE = "style must be one of lighter, classic or indulgent.";
 const SERVINGS_MESSAGE = "servings must be a whole number from 1 to 50.";
 
@@ -174,7 +174,8 @@ test("invalid style and invalid servings report both problems, style first", asy
 
 // missing servings is null: the field is left out of the request
 for (const servings of ["51", "4.5", "abc", null]) {
-  test(`servings ${JSON.stringify(servings)} returns 400 INVALID_REQUEST`, async (t) => {
+  const label = servings === null ? "missing servings" : `servings ${JSON.stringify(servings)}`;
+  test(`${label} returns 400 INVALID_REQUEST`, async (t) => {
     const fields = servings === null ? { style: "classic" } : { servings, style: "classic" };
     await expectRejected(t, fields, SERVINGS_MESSAGE);
   });
