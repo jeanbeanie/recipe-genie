@@ -16,7 +16,7 @@ const ACCEPTED_REQUESTS = [
 ];
 
 for (const { style, servings } of ACCEPTED_REQUESTS) {
-  test(`POST /api/recipe accepts style ${style} with ${servings} servings`, async (t) => {
+  test(`POST /api/recipe accepts style ${style} with servings ${servings}`, async (t) => {
     const llm = new FakeRecipeLlm();
     const server = createApp({ llm }).listen(0);
     t.after(() => server.close());
